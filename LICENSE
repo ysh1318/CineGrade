@@ -20,20 +20,55 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
----
+================================================================================
+SCOPE, THIRD-PARTY CARVE-OUTS & DISCLAIMERS
+================================================================================
 
-THIRD-PARTY NOTICES (NOT COVERED BY THE MIT LICENSE ABOVE WHERE NOTED):
+1. SCOPE OF THE MIT LICENSE
+   The MIT License above applies ONLY to original CineGrade source files
+   authored for this repository (excluding third-party directories and
+   transpiled upstream model weights listed below). Nothing in this file
+   relicenses or grants additional rights to any third-party code or weights.
 
-1. Anime4K v4.1 shaders (content/anime4k-cnn.js, vendor/anime4k/):
-   MIT License — Copyright (c) 2019-2021 bloc97. See vendor/anime4k/LICENSE.
+2. THIRD-PARTY COMPONENTS
+   a) Anime4K v4.1 shaders & weights (vendor/anime4k/, content/anime4k-cnn.js):
+      MIT License — Copyright (c) 2019-2021 bloc97.
+      Full text: vendor/anime4k/LICENSE
 
-2. FlyHigh runtime & Framegen browser adapters (vendor/flyhigh/flyhigh_web.*,
-   vendor/flyhigh/adapters.js):
-   Apache-2.0 / MIT — See vendor/flyhigh/FRAMEGEN_MIT_LICENSE.txt and
-   vendor/flyhigh/WEIGHTS_LICENSE.md.
+   b) FlyHigh WebGPU runtime & Framegen adapters
+      (vendor/flyhigh/flyhigh_web.js, flyhigh_web_bg.wasm, adapters.js,
+       graph2.json, graph2s.json):
+      Apache-2.0 / MIT — Copyright (c) FlyHigh maintainers & Monzik Allen.
+      Full text: vendor/flyhigh/FRAMEGEN_MIT_LICENSE.txt and
+      vendor/flyhigh/WEIGHTS_LICENSE.md
 
-3. FlyHighFG2 / FlyHighFG2s model weights (vendor/flyhigh/flyhighfg2*.bin,
-   vendor/flyhigh/flyhighfg2*.json):
-   Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0).
-   Personal, research, and non-commercial open-source use only.
-   See vendor/flyhigh/WEIGHTS_LICENSE.md for full terms.
+   c) FlyHighFG2 & FlyHighFG2s model weights
+      (vendor/flyhigh/flyhighfg2.bin, flyhighfg2.json,
+       vendor/flyhigh/flyhighfg2s.bin, flyhighfg2s.json):
+      STRICTLY NON-COMMERCIAL — Creative Commons Attribution-NonCommercial
+      4.0 International (CC BY-NC 4.0).
+      Full text: vendor/flyhigh/WEIGHTS_LICENSE.md
+      - You may NOT sell, monetize, sublicense commercially, or distribute
+        these weights inside any paid product, SaaS, or ad-monetized build.
+      - Commercial licensing must be requested directly from the upstream
+        FlyHigh maintainers. The author of CineGrade holds no rights to
+        grant commercial licenses for these weights.
+
+3. FORKS & REDISTRIBUTION
+   If you fork, package, or redistribute this repository, you MUST retain all
+   license files and notices above unchanged. If you intend to distribute a
+   commercial build, remove vendor/flyhigh/flyhighfg2* (and/or replace them
+   with properly licensed weights) before redistribution.
+
+4. NO DRM BYPASS & NO ENDORSEMENT
+   CineGrade only processes video frames that the browser already exposes to
+   standard WebGL2/WebGPU APIs. It intentionally detects and skips DRM-protected
+   streams (video.mediaKeys). Users are solely responsible for complying with
+   applicable copyright laws and website terms of service.
+
+5. TRADEMARKS & LIABILITY
+   All third-party product, project, and media names referenced in documentation
+   belong to their respective owners and imply no endorsement. TO THE MAXIMUM
+   EXTENT PERMITTED BY LAW, THIS SOFTWARE AND ALL BUNDLED THIRD-PARTY FILES
+   ARE PROVIDED "AS IS" WITHOUT ANY EXPRESS OR IMPLIED WARRANTY, INCLUDING GPU
+   THERMAL, DRIVER, OR COMPATIBILITY ISSUES.
