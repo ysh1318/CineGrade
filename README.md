@@ -64,10 +64,18 @@ flowchart LR
 
 ---
 
-## Compatibility & Notes
+## Compatibility & Hardware Scaling
 
-- **Tested hardware:** RTX 5050 Laptop (8 GB GDDR7), `1920×1200 @ 165 Hz` — hits **`2880×2160 · 165 fps`** (`Best + 2× + Auto Hz`), **`2560×1440 · 165 fps`** (`Daily + Auto Hz`, ~`64%` GPU), and **`2560×1440 · 90 fps`** (`GAN + Auto Hz`, ~`98%` GPU).
-- **Requirements:** Chrome / Brave / Edge 121+ with WebGL2 (`EXT_color_buffer_half_float`/`float` for AI Clarity) and WebGPU (for AI Motion). Integrated GPUs automatically switch to the lighter `FlyHighFG2s` model.
+Only **`~5 MB` total** — every AI model, shader, and WebGPU/WASM runtime is bundled locally with **zero post-install downloads** (works 100% offline).
+
+| Hardware Tier | Recommended Settings | Typical Output |
+|---|---|---|
+| **Integrated GPU** *(Intel Iris / AMD Radeon iGPU)* | `Fast` (`CNN-S`) + `No Halos` + `AI Motion: Off` *(auto-uses lighter `FlyHighFG2s` when enabled)* | Native res, crisp color & lines |
+| **Mid-Range GPU** *(GTX / RTX 3050–4050)* | `Daily` (`CNN-M`) + `No Halos` + `Neural 2×` | `1080p · 48 fps` |
+| **High-End / 120–165 Hz** *(RTX 4060 / 5050+)* | `Best` (`CNN-VL`) + `2× Upscale` + `No Halos` + `Auto Hz` *(or `GAN` + `Neural 2×`)* | Up to **`2880×2160 · 165 fps`** |
+
+- **Tested live:** RTX 5050 Laptop (8 GB GDDR7), `1920×1200 @ 165 Hz` — hits **`2880×2160 · 165 fps`** (`Best + 2× + Auto Hz`), **`2560×1440 · 165 fps`** (`Daily + Auto Hz`, ~`64%` GPU), **`2560×1440 · 90 fps`** (`GAN + Auto Hz`, ~`98%` GPU), and **`2880×2160 · 48 fps`** (`GAN + 2× + Neural 2×`, `60°C`, `7%` CPU).
+- **Requirements:** Chrome / Brave / Edge 121+ with WebGL2 (`EXT_color_buffer_half_float`/`float` for AI Clarity) and WebGPU (for AI Motion).
 - **DRM streams:** Netflix, Prime Video, Disney+/Hotstar use hardware DRM that blocks pixel shaders in all browsers. CineGrade detects DRM automatically and stays out of the way.
 - **Privacy:** 100% local processing, zero tracking or external servers. See [PRIVACY.md](PRIVACY.md).
 
