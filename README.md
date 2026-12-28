@@ -4,7 +4,7 @@
 
 ### Real-Time Neural Anime Upscaling, 165 Hz WebGPU Frame Gen & Cinema Color Grading — **Straight in Your Browser.**
 
-[![Version](https://img.shields.io/badge/version-2.1.0-f59e0b?style=for-the-badge)](manifest.json)
+[![Version](https://img.shields.io/badge/version-2.2.0-f59e0b?style=for-the-badge)](manifest.json)
 [![Manifest V3](https://img.shields.io/badge/Chrome%20%7C%20Brave%20%7C%20Edge-MV3-22d3ee?style=for-the-badge)](#install-in-60-seconds)
 [![Engine](https://img.shields.io/badge/WebGPU%20%2B%20WebGL2-Zero%20Deps-34d399?style=for-the-badge)](#architecture-highlights)
 [![Size](https://img.shields.io/badge/Size-~5%20MB%20Offline-a78bfa?style=for-the-badge)](#compatibility--hardware-scaling)
@@ -35,9 +35,9 @@ Most extensions either apply a lazy CSS filter *or* only upscale *or* only inter
 | **AI Motion** | `FlyHighFG2` / `FG2s` *(WebGPU + WGSL)* | Real neural RIFE-family frame gen (`Off` · **`Neural 2×`** `48 fps` · **`Auto Hz`** up to **`165 fps`**) with anime held-cel detection, scene-cut guard, repeating-pattern repair & subtitle protection. |
 | **No Halos** | `Anime4K_Clamp_Highlights` *(GLSL ES 3.00)* | Measures `5×5` local max luma before AI restore and clamps bright edge overshoot right after — kills white halos around eyes, hair, and shirts. |
 | **AI Clarity** | `Anime4K v4.1` *(verbatim MIT weights)* | `Off` · `Fast` (`CNN-S`, 4p) · `Daily` (`CNN-M`, 8p) · `Best` (`CNN-VL`, 17p) · **`GAN`** (`GAN-UUL`, 18p) in `RGBA16F` FBOs. |
-| **2× Super-Res** | `Upscale CNN-x2-M` / `GAN-x2-M` | Exact `2×` neural upscaling for streams `≤ 1440px` (`1440×1080 → 2880×2160` supersampling anti-aliasing). |
-| **Auto Director** | Local `160×90` CV *(`< 0.3 ms` CPU)* | **`Auto Tune`** reshapes your active Look to each show's contrast, blacks, palette, softness, noise & live scene lighting (without mutating your saved preset). **`Auto AI`** picks the right pipeline with hysteresis. |
-| **Cinema Grade** | Single-pass WebGL2 compositor | 9 calibrated Looks, 33 sliders, `.cube` 3D LUTs (`2³–65³` `sampler3D`), custom PNG/JPG/WebP texture overlays, god-rays, bloom, specular-gated halation, genga paper grain, deband + dither, CAS sharpen, A/B Split wipe & `Hold RAW`. |
+| **2× Super-Res** | **`ArtCNN C4F32` / `DN`** *(MIT, 8 MRT passes)* or `Anime4K x2` | Exact `2×` neural upscaling for streams `≤ 1440px` (`1440×1080 → 2880×2160`). Choose **Anime4K**, **ArtCNN C4F32** (zero waxiness, crisp text/leaves), or **ArtCNN DN** (built-in denoise for older anime). |
+| **Auto Director** | Local `160×90` CV *(`< 0.3 ms` CPU)* | **`Auto Tune`** reshapes your active Look to each show's contrast, blacks, palette, softness, noise, classic-film paper grain & live scene lighting (without mutating your saved preset). **`Auto AI`** picks the right pipeline with hysteresis. |
+| **Cinema Grade** | Single-pass WebGL2 compositor + Temporal Anti-Shimmer | 9 calibrated Looks, **8 built-in MIT `.cube` Film LUTs** (`Kodak 2383`, `2393`, `Fuji 3513`, `3510`, `Portra 400`, `Velvia 50`, `Classic Chrome`, `Ektar 100`), 34 sliders (incl. **`Anti-Shimmer`**), custom texture overlays, god-rays, bloom, halation, paper grain, deband, A/B Split wipe & `Hold RAW`. |
 
 ---
 
@@ -171,6 +171,8 @@ CineGrade/
 |---|---|---|---|
 | **CineGrade** code & UI | This repo | **MIT** ([LICENSE](LICENSE)) | Yes |
 | **Anime4K v4.1** shaders & weights | [bloc97/Anime4K](https://github.com/bloc97/Anime4K) | **MIT** ([vendor/anime4k/LICENSE](vendor/anime4k/LICENSE)) | Yes |
+| **ArtCNN C4F32 / DN** super-res | [Artoriuz/ArtCNN](https://github.com/Artoriuz/ArtCNN) | **MIT** ([vendor/artcnn/LICENSE](vendor/artcnn/LICENSE)) | Yes |
+| **Built-in Film LUTs** (8 `.cube` stocks) | [YahiaAngelo/Film-Luts](https://github.com/YahiaAngelo/Film-Luts) | **MIT** ([vendor/film-luts/LICENSE](vendor/film-luts/LICENSE)) | Yes |
 | **Framegen** adapters / **FlyHigh** runtime | [MONZikWasTaken/Framegen](https://github.com/MONZikWasTaken/Framegen) / [FlyHigh](https://github.com/getflyhigh/flyhigh-engine) | **MIT / Apache-2.0** ([FRAMEGEN_MIT_LICENSE.txt](vendor/flyhigh/FRAMEGEN_MIT_LICENSE.txt)) | Yes |
 | **FlyHighFG2 / FG2s** weights (`flyhighfg2*.bin/.json`) | `vendor/flyhigh/` | **CC BY-NC 4.0** ([WEIGHTS_LICENSE.md](vendor/flyhigh/WEIGHTS_LICENSE.md)) | **NO — non-commercial only** |
 

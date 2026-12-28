@@ -42,7 +42,15 @@ SCOPE, THIRD-PARTY CARVE-OUTS & DISCLAIMERS
       Full text: vendor/flyhigh/FRAMEGEN_MIT_LICENSE.txt and
       vendor/flyhigh/WEIGHTS_LICENSE.md
 
-   c) FlyHighFG2 & FlyHighFG2s model weights
+   c) ArtCNN C4F32 / C4F32 DN shaders & weights (vendor/artcnn/, content/artcnn-c4f32.js):
+      MIT License — Copyright (c) 2024 Joao Chrisostomo, Kacper Michajlow.
+      Full text: vendor/artcnn/LICENSE
+
+   d) Built-in Film LUTs (vendor/film-luts/*.cube):
+      MIT License — YahiaAngelo/Film-Luts.
+      Full text: vendor/film-luts/LICENSE
+
+   e) FlyHighFG2 & FlyHighFG2s model weights
       (vendor/flyhigh/flyhighfg2.bin, flyhighfg2.json,
        vendor/flyhigh/flyhighfg2s.bin, flyhighfg2s.json):
       STRICTLY NON-COMMERCIAL — Creative Commons Attribution-NonCommercial

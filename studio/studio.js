@@ -1,4 +1,4 @@
-/* CineGrade Studio UI v2.1.0 — Auto Director + FlyHighFG2 WebGPU + Anime4K v4.1. */
+/* CineGrade Studio UI v2.2.0 — ArtCNN C4F32 + Anime4K v4.1 + FlyHighFG2 + Auto Director + Film LUTs. */
 (() => {
   const {
     STORAGE_KEY,
@@ -25,6 +25,17 @@
     neo_noir: 'Moody dark contrast',
     night_oled: 'Easy on eyes at night'
   });
+
+  const BUILTIN_LUTS = Object.freeze([
+    { id: 'builtin_kodak_2383', name: 'Kodak 2383', file: 'kodak_2383.cube', hint: 'Cinema print' },
+    { id: 'builtin_kodak_2393', name: 'Kodak 2393', file: 'kodak_2393.cube', hint: 'Deep theater' },
+    { id: 'builtin_fuji_3513', name: 'Fuji 3513', file: 'fuji_3513.cube', hint: 'Cool anime' },
+    { id: 'builtin_fuji_3510', name: 'Fuji 3510', file: 'fuji_3510.cube', hint: 'Warm print' },
+    { id: 'builtin_portra_400', name: 'Portra 400', file: 'kodak_portra_400.cube', hint: 'Natural skin' },
+    { id: 'builtin_velvia_50', name: 'Velvia 50', file: 'fuji_velvia_50.cube', hint: 'Vivid skies' },
+    { id: 'builtin_classic_chrome', name: 'Classic Chrome', file: 'fuji_classic_chrome.cube', hint: 'Moody noir' },
+    { id: 'builtin_ektar_100', name: 'Ektar 100', file: 'kodak_ektar_100.cube', hint: 'Crisp daylight' }
+  ]);
 
   // Compact friendly labels for sliders inside Tune accordions
   const TUNE_GROUPS = Object.freeze([
@@ -54,7 +65,7 @@
       title: 'Film & Texture',
       openDefault: false,
       sections: [
-        { title: 'Cleanup & Polish', keys: ['sharpen', 'denoise', 'deband', 'atmosphere', 'paperTexture', 'chromaFringe'] },
+        { title: 'Cleanup & Polish', keys: ['sharpen', 'denoise', 'deband', 'antiShimmer', 'atmosphere', 'paperTexture', 'chromaFringe'] },
         { title: 'Cinema Optics', keys: ['bloom', 'halation', 'vignette', 'filmGrain', 'letterbox'] }
       ],
       hasTextureUpload: true
@@ -201,6 +212,7 @@
         'shared/config.js',
         'content/lut-parser.js',
         'content/anime4k-cnn.js',
+        'content/artcnn-c4f32.js',
         'content/auto-director.js',
         'content/rife-engine.js',
         'content/shader-engine.js',
@@ -303,6 +315,8 @@
   let masterBtn, hostLabel, statusBadge, metricsEl, noticeBar;
   let compareBtn, wipeDrawer, compareSlider, compareVal;
   let qualityBtns = [];
+  let upscalerBtns = [];
+  let upscalerRow;
   let motionBtns = [];
   let upscalePill, clampPill, autoTunePill, autoAiPill, autoReadoutEl;
   let presetGrid, siteProfileBtn;
@@ -631,13 +645,40 @@
       return b;
     });
 
+    const upscalerModes = [
+      { value: 0, main: 'Anime4K', sub: 'Fast x2' },
+      { value: 1, main: 'ArtCNN', sub: 'C4F32' },
+      { value: 2, main: 'ArtCNN DN', sub: 'Denoise' }
+    ];
+    upscalerBtns = upscalerModes.map((m) => {
+      const b = el('button', {
+        type: 'button', className: 'seg-btn',
+        'aria-pressed': 'false', dataset: { upscaler: String(m.value) }
+      }, [
+        el('span', { className: 'seg-main', text: m.main }),
+        el('span', { className: 'seg-sub', text: m.sub })
+      ]);
+      b.addEventListener('click', async () => {
+        const cfg = getActiveConfig();
+        cfg.params.upscalerMode = m.value;
+        cfg.params.upscaleX2 = true;
+        setActiveConfigPatch({ params: cfg.params, enabled: true });
+        syncAllUI();
+        await sendLivePreview();
+        await saveStateNow();
+      });
+      return b;
+    });
+    upscalerRow = el('div', { className: 'segmented segmented-3', role: 'group', 'aria-label': '2x upscaler model', hidden: true }, upscalerBtns);
+
     const qualityCard = el('div', { className: 'card' }, [
       el('div', { className: 'card-head' }, [
         el('h2', { className: 'section-heading', text: 'AI Clarity' }),
-        el('span', { className: 'hint', text: 'Anime4K v4.1' })
+        el('span', { className: 'hint', text: 'Anime4K · ArtCNN' })
       ]),
       el('div', { className: 'segmented', role: 'group', 'aria-label': 'AI clarity level' }, qualityBtns),
       el('div', { className: 'pill-row' }, [upscalePill, clampPill]),
+      upscalerRow,
       el('div', { className: 'card-head subcard-divider' }, [
         el('h2', { className: 'section-heading', text: 'AI Motion' }),
         el('span', { className: 'hint', text: 'FlyHighFG2 · WebGPU' })
@@ -756,6 +797,7 @@
           compareEnabled: cur.params.compareEnabled,
           compareSplit: cur.params.compareSplit,
           upscaleX2: cur.params.upscaleX2,
+          upscalerMode: cur.params.upscalerMode,
           clampHighlights: cur.params.clampHighlights,
           motionMode: cur.params.motionMode,
           smoothMotion: cur.params.smoothMotion,
@@ -1119,11 +1161,45 @@
     lutListEl = el('div', { className: 'lut-list' });
     feedbackEl = el('div', { className: 'feedback', role: 'status', 'aria-live': 'polite' });
 
+    const builtinGrid = el('div', { className: 'lut-presets' }, BUILTIN_LUTS.map((item) => {
+      const btn = el('button', { type: 'button', className: 'btn lut-chip', title: `Load ${item.name} (${item.hint})` }, [
+        el('span', { text: item.name }),
+        el('span', { className: 'lut-chip-sub', text: item.hint })
+      ]);
+      btn.addEventListener('click', async () => {
+        try {
+          let existing = (state.luts || []).find((l) => l.id === item.id);
+          if (!existing) {
+            const url = chrome.runtime.getURL(`vendor/film-luts/${item.file}`);
+            const resp = await fetch(url);
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            const parsed = parseCube(await resp.text(), item.name);
+            existing = { ...parsed, id: item.id, name: item.name };
+            state.luts = [...(state.luts || []), existing];
+          }
+          const cfg = getActiveConfig();
+          cfg.params.lutId = existing.id;
+          cfg.params.lutEnabled = true;
+          if (cfg.params.lutStrength > 0.75) cfg.params.lutStrength = 0.4;
+          setActiveConfigPatch({ params: cfg.params, enabled: true });
+          await saveStateNow();
+          syncAllUI();
+          await sendLivePreview();
+          showFeedback(`Active: ${item.name} (${Math.round(cfg.params.lutStrength * 100)}%)`);
+        } catch (err) {
+          showFeedback(`LUT load failed: ${err.message}`, true);
+        }
+      });
+      return btn;
+    }));
+
     const lutCard = el('div', { className: 'card' }, [
       el('div', { className: 'card-head' }, [
         el('h2', { className: 'section-heading', text: '3D Color LUTs' }),
         lutToggleBtn
       ]),
+      el('span', { className: 'sub-label', style: 'margin:0;', text: 'Built-In Film Stocks (MIT)' }),
+      builtinGrid,
       dropzone,
       el('div', { className: 'slider-row' }, [
         el('div', { className: 'slider-meta' }, [el('label', { className: 'slider-label', for: 'lut-strength', text: 'Strength' }), lutStrengthVal]),
@@ -1248,11 +1324,16 @@
         t.activeCnn === 'm' ? 'AI Daily' :
         t.activeCnn === 's' ? 'AI Fast' :
         'GPU Active';
+      const upTag =
+        !t.upscaled ? '' :
+        t.activeUpscaler === 'artcnn_dn' ? ' · ArtCNN DN' :
+        t.activeUpscaler === 'artcnn' ? ' · ArtCNN' :
+        ' · 2×';
       const motionTag =
         t.motionStatus === 'loading' ? ' · Loading FG2…' :
         t.motionStatus === 'ready' && t.motionDriven ? ` · FG2 ${Math.round(t.motionFactor || 2)}×` :
         t.interpolated ? ' · 48p' : '';
-      statusBadge.textContent = `▲ ${aiName}${t.upscaled ? ' · 2×' : ''}${motionTag}`;
+      statusBadge.textContent = `▲ ${aiName}${upTag}${motionTag}`;
       const res = t.upscaled && t.outWidth ? `${t.outWidth}×${t.outHeight}` : `${t.width}×${t.height}`;
       metricsEl.textContent = `${res} · ${t.fps} fps`;
     } else {
@@ -1322,6 +1403,11 @@
       const on = Boolean(cfg.params.upscaleX2);
       upscalePill.setAttribute('aria-pressed', on ? 'true' : 'false');
       upscalePill.querySelector('.pill-state').textContent = on ? 'ON' : 'OFF';
+      if (upscalerRow) upscalerRow.hidden = !on;
+    }
+    const upVal = Math.round(cfg.params.upscalerMode || 0);
+    for (const b of upscalerBtns) {
+      b.setAttribute('aria-pressed', Number(b.dataset.upscaler) === upVal ? 'true' : 'false');
     }
     if (clampPill) {
       const on = Boolean(cfg.params.clampHighlights);

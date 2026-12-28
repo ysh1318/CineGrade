@@ -312,6 +312,25 @@
     outColor = vec4(mix(rawPrev, mid, trust), 1.0);
   }`;
 
+  // Temporal anti-shimmer / line stabilization (eliminates classic-anime boil with zero motion ghosting)
+  const STAB_FRAG = `#version 300 es
+  precision highp float;
+  in vec2 vUv;
+  uniform sampler2D uCurr;
+  uniform sampler2D uPrev;
+  uniform float uStrength;
+  out vec4 outColor;
+
+  void main() {
+    vec3 c = texture(uCurr, vUv).rgb;
+    vec3 p = texture(uPrev, vUv).rgb;
+    float diff = max(max(abs(c.r - p.r), abs(c.g - p.g)), abs(c.b - p.b));
+    // Only blend tiny shimmer/boil deltas; real motion snaps 100% cleanly to current frame
+    float calm = smoothstep(0.085, 0.012, diff);
+    float w = clamp(uStrength * 0.58 * calm, 0.0, 0.58);
+    outColor = vec4(mix(c, p, w), 1.0);
+  }`;
+
   const GRADE_FRAG = `#version 300 es
   precision highp float;
   precision highp sampler3D;
@@ -914,6 +933,14 @@
       this.externalDriven = false;
       this.externalMeta = null;
       this.autoOffsets = null;
+      this.artSupported = false;
+      this.artPrograms = {};
+      this.artMrt = null; // { set0, setA, setB, conv6, out, w, h, upW, upH }
+      this.activeUpscaler = '';
+      this.stabFboA = null; this.stabTexA = null;
+      this.stabFboB = null; this.stabTexB = null;
+      this.stabIdx = 0; this.stabValid = false;
+      this.stabW = 0; this.stabH = 0;
       this.resizeObs = null;
       this.frameTimes = [];
       this.lastRenderMs = 0;
@@ -961,10 +988,14 @@
         gl.getExtension('EXT_color_buffer_half_float')
       );
       this.maxTexUnits = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) || 16;
+      const maxAtt = gl.getParameter(gl.MAX_COLOR_ATTACHMENTS) || 1;
+      const maxDrawBuf = gl.getParameter(gl.MAX_DRAW_BUFFERS) || 1;
+      this.artSupported = Boolean(this.cnnSupported && maxAtt >= 8 && maxDrawBuf >= 8 && this.maxTexUnits >= 16);
 
       this.progBright = createProgram(gl, VERT_SRC, BRIGHT_FRAG);
       this.progBlur = createProgram(gl, VERT_SRC, BLUR_FRAG);
       this.progGrade = createProgram(gl, VERT_SRC, GRADE_FRAG);
+      this.progStab = createProgram(gl, VERT_SRC, STAB_FRAG);
       this.progDown = createProgram(gl, VERT_SRC, DOWN_FRAG);
       this.progFlow = createProgram(gl, VERT_SRC, FLOW_FRAG);
       this.progFlowSmooth = createProgram(gl, VERT_SRC, FLOW_SMOOTH_FRAG);
@@ -973,6 +1004,7 @@
 
       this.uBright = getUniforms(gl, this.progBright, ['uVideo', 'uTexel', 'uThreshold']);
       this.uBlur = getUniforms(gl, this.progBlur, ['uTex', 'uDir']);
+      this.uStab = getUniforms(gl, this.progStab, ['uCurr', 'uPrev', 'uStrength']);
       this.uDown = getUniforms(gl, this.progDown, ['uTex', 'uStep']);
       this.uFlow = getUniforms(gl, this.progFlow, ['uCurr', 'uPrev', 'uFlowTexel']);
       this.uFlowSmooth = getUniforms(gl, this.progFlowSmooth, ['uFlow', 'uCurr', 'uFlowTexel']);
@@ -1371,6 +1403,7 @@
     resetTemporal() {
       this.cancelPendingF1();
       this.hasPrevRaw = false;
+      this.stabValid = false;
       this.interpolated = false;
     }
 
@@ -1706,19 +1739,228 @@
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
 
-    runAnime4KPipeline(inputTex, restoreKey, strength, doClamp, doUpscale, vw, vh) {
-      const out = { tex: inputTex, w: vw, h: vh, cnn: '', clamped: false, upscaled: false };
+    destroyArtFbos() {
+      const gl = this.gl;
+      if (!gl || !this.artMrt) return;
+      const m = this.artMrt;
+      for (const s of [m.set0, m.setA, m.setB]) {
+        if (!s) continue;
+        if (s.fbo) gl.deleteFramebuffer(s.fbo);
+        for (const t of (s.texs || [])) if (t) gl.deleteTexture(t);
+      }
+      if (m.conv6) { gl.deleteFramebuffer(m.conv6.fbo); gl.deleteTexture(m.conv6.tex); }
+      if (m.out) { gl.deleteFramebuffer(m.out.fbo); gl.deleteTexture(m.out.tex); }
+      this.artMrt = null;
+    }
+
+    ensureArtPrograms(modelKey) {
+      if (this.artPrograms[modelKey]) return this.artPrograms[modelKey];
+      const defs = globalThis.CINEGRADE_ARTCNN?.MODELS?.[modelKey];
+      if (!defs || defs.length !== 8) return null;
+      const gl = this.gl;
+      const compiled = [];
+      for (const d of defs) {
+        const prog = createProgram(gl, VERT_SRC, d.fragment);
+        const locs = {
+          prog, kind: d.kind, outputs: d.outputs, isX2: Boolean(d.isX2),
+          uSize: gl.getUniformLocation(prog, 'uSize'),
+          uMain: gl.getUniformLocation(prog, 'uMain'),
+          uConv6: gl.getUniformLocation(prog, 'uConv6'),
+          uIn: [], uA: [], uB: []
+        };
+        if (d.kind === 'mid') {
+          for (let i = 0; i < 8; i++) locs.uIn.push(gl.getUniformLocation(prog, `uIn${i}`));
+        } else if (d.kind === 'conv6') {
+          for (let i = 0; i < 8; i++) {
+            locs.uA.push(gl.getUniformLocation(prog, `uA${i}`));
+            locs.uB.push(gl.getUniformLocation(prog, `uB${i}`));
+          }
+        }
+        compiled.push(locs);
+      }
+      this.artPrograms[modelKey] = compiled;
+      return compiled;
+    }
+
+    makeMrtSet(w, h) {
+      const gl = this.gl;
+      const fbo = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      const texs = [];
+      const bufs = [];
+      for (let i = 0; i < 8; i++) {
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, tex, 0);
+        texs.push(tex);
+        bufs.push(gl.COLOR_ATTACHMENT0 + i);
+      }
+      gl.drawBuffers(bufs);
+      const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      if (!ok) {
+        gl.deleteFramebuffer(fbo);
+        for (const t of texs) gl.deleteTexture(t);
+        return null;
+      }
+      return { fbo, texs, bufs };
+    }
+
+    ensureArtFbos(w, h) {
+      if (this.artMrt && this.artMrt.w === w && this.artMrt.h === h) return true;
+      this.destroyArtFbos();
+      const gl = this.gl;
+      const set0 = this.makeMrtSet(w, h);
+      const setA = this.makeMrtSet(w, h);
+      const setB = this.makeMrtSet(w, h);
+      const conv6 = this.makeTexFbo(gl.RGBA16F, gl.HALF_FLOAT, w, h);
+      const out = this.makeTexFbo(gl.RGBA8, gl.UNSIGNED_BYTE, w * 2, h * 2);
+      if (!set0 || !setA || !setB || !conv6 || !out) {
+        this.artMrt = { set0, setA, setB, conv6, out, w: 0, h: 0 };
+        this.destroyArtFbos();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        return false;
+      }
+      this.artMrt = { set0, setA, setB, conv6, out, w, h, upW: w * 2, upH: h * 2 };
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      return true;
+    }
+
+    runArtCnnUpscale(inputTex, modelKey, w, h) {
+      if (!this.artSupported || !globalThis.CINEGRADE_ARTCNN) return null;
+      const progs = this.ensureArtPrograms(modelKey);
+      if (!progs || !this.ensureArtFbos(w, h)) return null;
+      const gl = this.gl;
+      const m = this.artMrt;
+
+      // Pass 0: RGB -> LUMA -> conv2d (set0, 8 MRT targets)
+      this.unbindExtraUnits(1);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, m.set0.fbo);
+      gl.drawBuffers(m.set0.bufs);
+      gl.viewport(0, 0, w, h);
+      gl.useProgram(progs[0].prog);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, inputTex);
+      gl.uniform1i(progs[0].uMain, 0);
+      gl.uniform2f(progs[0].uSize, w, h);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      // Passes 1..5: Conv2D-1..5 (ping-pong setA <-> setB, reading 8 MRT textures)
+      let srcSet = m.set0;
+      let dstSet = m.setA;
+      for (let idx = 1; idx <= 5; idx++) {
+        const p = progs[idx];
+        this.unbindExtraUnits(8);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, dstSet.fbo);
+        gl.drawBuffers(dstSet.bufs);
+        gl.viewport(0, 0, w, h);
+        gl.useProgram(p.prog);
+        for (let i = 0; i < 8; i++) {
+          gl.activeTexture(gl.TEXTURE0 + i);
+          gl.bindTexture(gl.TEXTURE_2D, srcSet.texs[i]);
+          gl.uniform1i(p.uIn[i], i);
+        }
+        gl.uniform2f(p.uSize, w, h);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        srcSet = dstSet;
+        dstSet = (dstSet === m.setA) ? m.setB : m.setA;
+      }
+
+      // Pass 6: Conv2D-6 (skip add set0 + srcSet -> 1 RGBA16F texture)
+      const p6 = progs[6];
+      this.unbindExtraUnits(16);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, m.conv6.fbo);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+      gl.viewport(0, 0, w, h);
+      gl.useProgram(p6.prog);
+      for (let i = 0; i < 8; i++) {
+        gl.activeTexture(gl.TEXTURE0 + i);
+        gl.bindTexture(gl.TEXTURE_2D, m.set0.texs[i]);
+        gl.uniform1i(p6.uA[i], i);
+        gl.activeTexture(gl.TEXTURE0 + 8 + i);
+        gl.bindTexture(gl.TEXTURE_2D, srcSet.texs[i]);
+        gl.uniform1i(p6.uB[i], 8 + i);
+      }
+      gl.uniform2f(p6.uSize, w, h);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      this.highWaterUnit = Math.max(this.highWaterUnit, 16);
+
+      // Pass 7: Depth-to-Space + exact BT.709 YCbCr chroma preserve -> 2x RGB
+      const p7 = progs[7];
+      this.unbindExtraUnits(2);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, m.out.fbo);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+      gl.viewport(0, 0, m.upW, m.upH);
+      gl.useProgram(p7.prog);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, inputTex); gl.uniform1i(p7.uMain, 0);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, m.conv6.tex); gl.uniform1i(p7.uConv6, 1);
+      gl.uniform2f(p7.uSize, w, h);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      return { tex: m.out.tex, w: m.upW, h: m.upH };
+    }
+
+    destroyStabFbos() {
+      const gl = this.gl;
+      if (!gl) return;
+      for (const f of [this.stabFboA, this.stabFboB]) if (f) gl.deleteFramebuffer(f);
+      for (const t of [this.stabTexA, this.stabTexB]) if (t) gl.deleteTexture(t);
+      this.stabFboA = this.stabFboB = null;
+      this.stabTexA = this.stabTexB = null;
+      this.stabW = this.stabH = 0;
+      this.stabValid = false;
+    }
+
+    runAntiShimmer(inputTex, w, h, strength) {
+      const gl = this.gl;
+      if (!this.stabFboA || this.stabW !== w || this.stabH !== h) {
+        this.destroyStabFbos();
+        const a = this.makeTexFbo(gl.RGBA8, gl.UNSIGNED_BYTE, w, h);
+        const b = this.makeTexFbo(gl.RGBA8, gl.UNSIGNED_BYTE, w, h);
+        if (!a || !b) {
+          if (a) { gl.deleteFramebuffer(a.fbo); gl.deleteTexture(a.tex); }
+          if (b) { gl.deleteFramebuffer(b.fbo); gl.deleteTexture(b.tex); }
+          return inputTex;
+        }
+        this.stabFboA = a.fbo; this.stabTexA = a.tex;
+        this.stabFboB = b.fbo; this.stabTexB = b.tex;
+        this.stabW = w; this.stabH = h;
+      }
+      const dstFbo = this.stabIdx === 0 ? this.stabFboA : this.stabFboB;
+      const dstTex = this.stabIdx === 0 ? this.stabTexA : this.stabTexB;
+      const prevTex = this.stabIdx === 0 ? this.stabTexB : this.stabTexA;
+
+      this.unbindExtraUnits(2);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo);
+      gl.viewport(0, 0, w, h);
+      gl.useProgram(this.progStab);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, inputTex); gl.uniform1i(this.uStab.uCurr, 0);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.stabValid ? prevTex : inputTex); gl.uniform1i(this.uStab.uPrev, 1);
+      gl.uniform1f(this.uStab.uStrength, this.stabValid ? strength : 0.0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      this.stabIdx ^= 1;
+      this.stabValid = true;
+      return dstTex;
+    }
+
+    runAnime4KPipeline(inputTex, restoreKey, strength, doClamp, doUpscale, upscalerMode, vw, vh) {
+      const out = { tex: inputTex, w: vw, h: vh, cnn: '', clamped: false, upscaled: false, upscaler: '' };
       if (!this.cnnSupported || !globalThis.CINEGRADE_ANIME4K) return out;
 
       // Only allow exact 2x neural upscale when input <= 1440px max edge (exact 2x grid up to 2880px!)
       const allowUpscale = Boolean(doUpscale && Math.max(vw, vh) <= 1440);
+      const wantArt = allowUpscale && (upscalerMode === 1 || upscalerMode === 2) && this.artSupported && Boolean(globalThis.CINEGRADE_ARTCNN);
       const upscaleKey = restoreKey === 'gan_uul' ? 'upscale_gan_m' : 'upscale_m';
       const wantClamp = Boolean(doClamp && restoreKey);
       const keys = [];
       if (restoreKey) keys.push(restoreKey);
       if (wantClamp) { keys.push('clamp_stats', 'clamp_apply'); }
-      if (allowUpscale) keys.push(upscaleKey);
-      if (keys.length === 0) return out;
+      if (allowUpscale && !wantArt) keys.push(upscaleKey);
+      if (keys.length === 0 && !wantArt) return out;
 
       // Ensure programs compile cleanly (graceful fallback if VL exceeds device MAX_TEXTURE_IMAGE_UNITS)
       let activeKey = restoreKey;
@@ -1733,7 +1975,7 @@
       for (const k of keys) {
         if (!this.ensureCnnPrograms(k)) return out;
       }
-      if (!this.ensureCnnFbos(keys, vw, vh)) return out;
+      if (keys.length > 0 && !this.ensureCnnFbos(keys, vw, vh)) return out;
 
       let curTex = inputTex;
 
@@ -1775,8 +2017,24 @@
         out.clamped = true;
       }
 
-      // Step 4 (Mode A super-resolution): 2x neural upscale (GAN-x2-M for GAN mode, CNN-x2-M otherwise)
-      if (allowUpscale) {
+      // Step 4 (super-resolution): ArtCNN C4F32 / DN (8 MRT passes) OR Anime4K x2 (9p / 23p)
+      if (wantArt) {
+        const artKey = upscalerMode === 2 ? 'c4f32_dn' : 'c4f32';
+        const artW = activeKey ? this.cnnW : vw;
+        const artH = activeKey ? this.cnnH : vh;
+        const res = this.runArtCnnUpscale(curTex, artKey, artW, artH);
+        if (res) {
+          out.tex = res.tex;
+          out.w = res.w;
+          out.h = res.h;
+          out.upscaled = true;
+          out.upscaler = artKey === 'c4f32_dn' ? 'artcnn_dn' : 'artcnn';
+          return out;
+        }
+        this.artSupported = false;
+      }
+
+      if (allowUpscale && this.cnnPrograms[upscaleKey]) {
         const upProgs = this.cnnPrograms[upscaleKey];
         const inputBeforeUp = curTex;
         for (const p of upProgs) {
@@ -1796,6 +2054,7 @@
         out.w = this.upW;
         out.h = this.upH;
         out.upscaled = true;
+        out.upscaler = 'anime4k';
       }
 
       return out;
@@ -1846,6 +2105,7 @@
       let activeW = vw;
       let activeH = vh;
       this.activeCnn = '';
+      this.activeUpscaler = '';
       this.clamped = false;
       this.upscaled = false;
       this.outW = vw;
@@ -1855,6 +2115,7 @@
       const restoreKey = reqCnn >= 4 ? 'gan_uul' : reqCnn === 3 ? 'vl' : reqCnn === 2 ? 'm' : reqCnn === 1 ? 's' : '';
       const wantRestore = Boolean(restoreKey && p.cnnStrength > 0.001);
       const wantUpscale = Boolean(p.upscaleX2);
+      const upscalerMode = Math.round(p.upscalerMode || 0);
 
       if ((wantRestore || wantUpscale) && this.cnnSupported) {
         try {
@@ -1864,6 +2125,7 @@
             p.cnnStrength,
             Boolean(p.clampHighlights),
             wantUpscale,
+            upscalerMode,
             vw,
             vh
           );
@@ -1871,15 +2133,25 @@
           activeW = res.w;
           activeH = res.h;
           this.activeCnn = res.cnn;
+          this.activeUpscaler = res.upscaler || '';
           this.clamped = res.clamped;
           this.upscaled = res.upscaled;
           this.outW = res.w;
           this.outH = res.h;
         } catch (err) {
-          console.warn('CineGrade Anime4K Mode A disabled:', err?.message || err);
+          console.warn('CineGrade Neural pipeline disabled:', err?.message || err);
           this.cnnSupported = false;
+          this.artSupported = false;
           this.destroyCnnFbos();
+          this.destroyArtFbos();
         }
+      }
+
+      // Optional Temporal Anti-Shimmer (stabilizes fine line boil on classic anime)
+      if ((p.antiShimmer || 0) > 0.001 && this.cnnSupported && !this.video.paused) {
+        activeVideoTex = this.runAntiShimmer(activeVideoTex, activeW, activeH, p.antiShimmer);
+      } else if ((p.antiShimmer || 0) <= 0.001 && this.stabValid) {
+        this.stabValid = false;
       }
 
       const needsGlow = (p.bloom > 0.001 || p.halation > 0.001 || p.godRays > 0.001);
@@ -2145,6 +2417,8 @@
         mode: this.mode,
         reason: this.reason,
         activeCnn: this.mode === 'webgl2' ? this.activeCnn : '',
+        activeUpscaler: this.mode === 'webgl2' ? this.activeUpscaler : '',
+        artSupported: this.gl ? this.artSupported : undefined,
         clamped: this.mode === 'webgl2' ? this.clamped : false,
         upscaled: this.mode === 'webgl2' ? this.upscaled : false,
         interpolated: this.mode === 'webgl2' ? this.interpolated : false,
@@ -2192,11 +2466,17 @@
       if (this.gl) {
         this.destroyFbos();
         this.destroyCnnFbos();
+        this.destroyArtFbos();
+        this.destroyStabFbos();
         this.destroyFlowFbos();
         for (const plist of Object.values(this.cnnPrograms)) {
           for (const p of plist) if (p.prog) this.gl.deleteProgram(p.prog);
         }
         this.cnnPrograms = {};
+        for (const plist of Object.values(this.artPrograms)) {
+          for (const p of plist) if (p.prog) this.gl.deleteProgram(p.prog);
+        }
+        this.artPrograms = {};
         if (this.videoTex) this.gl.deleteTexture(this.videoTex);
         if (this.prevVideoTex) this.gl.deleteTexture(this.prevVideoTex);
         if (this.customTex) this.gl.deleteTexture(this.customTex);
@@ -2206,6 +2486,7 @@
         if (this.progBright) this.gl.deleteProgram(this.progBright);
         if (this.progBlur) this.gl.deleteProgram(this.progBlur);
         if (this.progGrade) this.gl.deleteProgram(this.progGrade);
+        if (this.progStab) this.gl.deleteProgram(this.progStab);
         if (this.progDown) this.gl.deleteProgram(this.progDown);
         if (this.progFlow) this.gl.deleteProgram(this.progFlow);
         if (this.progFlowSmooth) this.gl.deleteProgram(this.progFlowSmooth);

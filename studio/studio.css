@@ -435,6 +435,28 @@ body.mode-sidepanel {
 
 .auto-readout[hidden] { display: none; }
 
+.segmented[hidden] { display: none; }
+
+.lut-presets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.lut-chip {
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 6px 8px;
+  gap: 1px;
+  text-align: left;
+}
+
+.lut-chip-sub {
+  font-size: 9.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
 .seg-btn {
   border: 1px solid transparent;
   background: transparent;

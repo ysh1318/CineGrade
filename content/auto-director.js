@@ -29,7 +29,8 @@
     vignette:     [0, 1],
     lineDarken:   [0, 1],
     lineThin:     [0, 1],
-    clarity:      [-1, 1]
+    clarity:      [-1, 1],
+    paperTexture: [0, 1]
   });
 
   function clamp(v, lo, hi) {
@@ -216,7 +217,8 @@
       vignette: 0,
       lineDarken: 0,
       lineThin: 0,
-      clarity: 0
+      clarity: 0,
+      paperTexture: 0
     };
 
     // --- 1. Core Show-DNA Calibration (shapes your chosen Look to THIS show) ---
@@ -250,6 +252,14 @@
       out.lineDarken += soft * 0.14;
       out.sharpen += soft * 0.10;
       out.clarity += soft * 0.08;
+    }
+
+    // Classic/soft anime film life: subtle paper grain & open crushed shadows under dark overhangs
+    if (showType === 'anime_classic' || showType === 'anime_soft') {
+      out.paperTexture += 0.06;
+      if (dna.p05 < 0.09) {
+        out.shadows += clamp((0.09 - dna.p05) / 0.09, 0, 1) * 0.08;
+      }
     }
 
     // Noise/compression floor from flat areas

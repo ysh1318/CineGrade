@@ -39,7 +39,9 @@
     cnnMode: 0,             // 0=Off, 1=CNN-S, 2=CNN-M, 3=CNN-VL, 4=GAN-UUL (v4.1)
     cnnStrength: 0.8,       // 0 .. 1.0 (blend raw -> neural restored)
     clampHighlights: true,  // Anime4K_Clamp_Highlights (anti-ringing 5x5 local max clamp)
-    upscaleX2: false,       // Anime4K_Upscale_CNN_x2_M / GAN_x2_M (2x neural super-res)
+    upscaleX2: false,       // 2x neural super-res (Anime4K or ArtCNN C4F32 / DN)
+    upscalerMode: 0,        // 0=Anime4K, 1=ArtCNN C4F32, 2=ArtCNN C4F32 DN (denoise)
+    antiShimmer: 0,         // 0..1 temporal anti-boil / line stabilization for classic anime
     motionMode: 0,          // 0=Off, 1=Neural 2x (FlyHighFG2 WebGPU), 2=Auto Hz (up to display refresh)
     smoothMotion: false,    // Legacy optical-flow flag kept for old profile compatibility
     autoTune: false,        // Auto Director: adapts current Look to show DNA + live scenes
@@ -399,7 +401,8 @@
         controls: [
           { key: 'sharpen', label: 'CAS Sharpen', min: 0, max: 2, step: 0.02, def: 0, fmt: 'pct50' },
           { key: 'denoise', label: 'Edge Denoise', min: 0, max: 1, step: 0.02, def: 0, fmt: 'pct' },
-          { key: 'deband', label: 'Deband + Dither', min: 0, max: 1, step: 0.02, def: 0, fmt: 'pct' }
+          { key: 'deband', label: 'Deband + Dither', min: 0, max: 1, step: 0.02, def: 0, fmt: 'pct' },
+          { key: 'antiShimmer', label: 'Anti-Shimmer', min: 0, max: 1, step: 0.02, def: 0, fmt: 'pct' }
         ]
       },
       {
