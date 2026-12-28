@@ -477,8 +477,10 @@
 
   vec3 applyTone(vec3 c) {
     // Note: photographic EV exposure is applied in linear light right next to White Balance.
-    c += uBlacks * 0.25 * (1.0 - smoothstep(0.0, 0.45, c));
-    c += uWhites * 0.32 * smoothstep(0.5, 1.0, c);
+    float lBase = clamp(dot(c, LUMA), 0.0, 1.0);
+    // Luma-masked blacks/whites prevent hue skew on bright peachy skin tones (R > G > B)
+    c += uBlacks * 0.25 * (1.0 - smoothstep(0.0, 0.45, lBase));
+    c += uWhites * 0.32 * smoothstep(0.5, 1.0, lBase);
     c = clamp(c, 0.0, 1.5);
 
     float l = clamp(dot(c, LUMA), 0.0, 1.0);
@@ -490,9 +492,15 @@
 
     if (abs(uContrast) > 0.001) {
       vec3 c01 = clamp(c, 0.0, 1.0);
-      vec3 sCurve = c01 * c01 * (3.0 - 2.0 * c01);
+      float lum01 = clamp(dot(c01, LUMA), 0.0, 1.0);
       if (uContrast > 0.0) {
-        c = mix(c, mix(sCurve, pow(max(c01, 0.0), vec3(1.0 + uContrast * 0.18)), 0.18), uContrast);
+        // Hue-preserving luminance S-curve (keeps anime skin peachy instead of chalky yellow!)
+        float lumS = lum01 * lum01 * (3.0 - 2.0 * lum01);
+        float lumP = pow(max(lum01, 0.0), 1.0 + uContrast * 0.18);
+        float lumTarget = mix(lumS, lumP, 0.18);
+        vec3 lumaScaled = c01 * (lumTarget / max(lum01, 1e-4));
+        vec3 perChan = c01 * c01 * (3.0 - 2.0 * c01);
+        c = mix(c, mix(lumaScaled, perChan, 0.15), uContrast);
       } else {
         c = mix(c, vec3(0.5) + (c - vec3(0.5)) * (1.0 + uContrast * 0.55), 1.0);
       }
@@ -650,10 +658,13 @@
     return clamp(c, 0.0, 1.0);
   }
 
+  // Hue-preserving highlight rolloff (prevents squashing R while lifting G/B on bright skin!)
   vec3 softRolloff(vec3 c) {
-    vec3 lo = min(c, 0.82);
-    vec3 hi = max(c - 0.82, 0.0);
-    return clamp(lo + hi / (1.0 + hi * 1.6), 0.0, 1.0);
+    float mx = max(c.r, max(c.g, c.b));
+    if (mx <= 0.82) return clamp(c, 0.0, 1.0);
+    float hi = mx - 0.82;
+    float newMx = 0.82 + hi / (1.0 + hi * 1.6);
+    return clamp(c * (newMx / max(mx, 1e-5)), 0.0, 1.0);
   }
 
   vec3 computeGodRays(vec2 uv) {
