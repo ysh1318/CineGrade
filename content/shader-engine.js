@@ -499,8 +499,7 @@
         float lumP = pow(max(lum01, 0.0), 1.0 + uContrast * 0.18);
         float lumTarget = mix(lumS, lumP, 0.18);
         vec3 lumaScaled = c01 * (lumTarget / max(lum01, 1e-4));
-        vec3 perChan = c01 * c01 * (3.0 - 2.0 * c01);
-        c = mix(c, mix(lumaScaled, perChan, 0.15), uContrast);
+        c = mix(c, lumaScaled, uContrast);
       } else {
         c = mix(c, vec3(0.5) + (c - vec3(0.5)) * (1.0 + uContrast * 0.55), 1.0);
       }
@@ -535,7 +534,8 @@
     float minC = min(c.r, min(c.g, c.b));
     float sat = maxC - minC;
     float skinMask = smoothstep(0.0, 0.12, c.r - c.b) * smoothstep(0.0, 0.08, c.r - c.g);
-    float vibAmt = uVibrance * (1.0 - sat) * (1.0 - 0.45 * skinMask);
+    // Stronger skin protection (0.85) prevents chalky/orange anime face shifts
+    float vibAmt = uVibrance * (1.0 - sat) * (1.0 - 0.85 * skinMask);
     c = mix(vec3(l), c, max(0.0, 1.0 + vibAmt));
     c = mix(vec3(l), c, max(0.0, uSaturation));
     return clamp(c, 0.0, 1.2);
@@ -555,6 +555,7 @@
 
   vec3 sampleAnimeAndDetail(vec2 uv) {
     vec3 c = texture(uVideo, uv).rgb;
+    vec3 cRaw = c;
     bool anySpatial = (
       uDenoise > 0.001 || uDeband > 0.001 || uSharpen > 0.001 ||
       uLineThin > 0.001 || uLineDarken > 0.001
@@ -597,7 +598,7 @@
       }
       float r1 = hash12(gl_FragCoord.xy + vec2(fract(uTime) * 17.0, 0.0));
       float r2 = hash12(gl_FragCoord.xy + vec2(0.0, fract(uTime) * 31.0));
-      c += ((r1 + r2) - 1.0) * (uDeband / 180.0);
+      c += ((r1 + r2) - 1.0) * (uDeband / 320.0);
     }
 
     // 3. Anime Ink Line Restore (Osher-Rudin shock filter) & Ink Ridge Darken
@@ -636,23 +637,23 @@
       if (uLineDarken > 0.001) {
         float localMean = (lN + lS + lE + lW + lNW + lNE + lSW + lSE) * 0.125;
         float darkRidge = max(0.0, localMean - lC);
-        float edgeGate = smoothstep(0.02, 0.24, grad);
-        float inkMask = clamp(darkRidge * 4.2, 0.0, 1.0) * edgeGate;
-        // Restrict ink darkening to mid/dark tones so highlights never turn dirty
-        inkMask *= smoothstep(0.78, 0.28, lC);
-        c *= 1.0 - inkMask * uLineDarken * 0.58;
+        float edgeGate = smoothstep(0.06, 0.30, grad);
+        float inkMask = clamp(darkRidge * 3.0, 0.0, 1.0) * edgeGate;
+        // Restrict ink darkening to true bold outlines so delicate hatching stays organic
+        inkMask *= smoothstep(0.72, 0.25, lC);
+        c *= 1.0 - inkMask * uLineDarken * 0.36;
       }
     }
 
-    // 4. Contrast-Adaptive Sharpening (CAS-inspired: avoids dark halos)
+    // 4. Contrast-Adaptive Sharpening (delta from original cRaw — avoids amplifying lineDarken/lineThin!)
     if (uSharpen > 0.001) {
-      vec3 mn = min(c, min(min(n, s), min(w, e)));
-      vec3 mx = max(c, max(max(n, s), max(w, e)));
+      vec3 mn = min(cRaw, min(min(n, s), min(w, e)));
+      vec3 mx = max(cRaw, max(max(n, s), max(w, e)));
       vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.0001)), 0.0, 1.0);
       amp = sqrt(amp);
       vec3 wt = -amp * mix(0.0, 0.16, clamp(uSharpen * 0.65, 0.0, 1.0));
-      vec3 sharp = (c + (n + s + w + e) * wt) / (1.0 + 4.0 * wt);
-      c = mix(c, sharp, clamp(uSharpen * 0.75, 0.0, 1.0));
+      vec3 sharp = (cRaw + (n + s + w + e) * wt) / (1.0 + 4.0 * wt);
+      c += (sharp - cRaw) * clamp(uSharpen * 0.75, 0.0, 1.0);
     }
 
     return clamp(c, 0.0, 1.0);
@@ -719,10 +720,11 @@
 
     vec3 col = sampleAnimeAndDetail(sampleUv);
 
-    // Difference-of-Gaussians Local Depth Clarity (aligned to sampleUv for object-fit: cover)
+    // Difference-of-Gaussians Local Depth Clarity (soft-clamped to stop edge halos on ink lines)
     if (abs(uClarity) > 0.001) {
       vec3 baseBlur = texture(uBlurBase, sampleUv).rgb;
       vec3 detail = col - baseBlur;
+      detail = detail / (1.0 + abs(detail) * 6.0);
       float l = dot(col, LUMA);
       float midMask = 1.0 - abs(l * 2.0 - 1.0) * 0.6;
       col = clamp(col + detail * (uClarity * 0.88 * midMask), 0.0, 1.0);
