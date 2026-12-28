@@ -990,7 +990,7 @@
       this.maxTexUnits = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) || 16;
       const maxAtt = gl.getParameter(gl.MAX_COLOR_ATTACHMENTS) || 1;
       const maxDrawBuf = gl.getParameter(gl.MAX_DRAW_BUFFERS) || 1;
-      this.artSupported = Boolean(this.cnnSupported && maxAtt >= 8 && maxDrawBuf >= 8 && this.maxTexUnits >= 16);
+      this.artSupported = Boolean(this.cnnSupported && maxAtt >= 4 && maxDrawBuf >= 4 && this.maxTexUnits >= 8);
 
       this.progBright = createProgram(gl, VERT_SRC, BRIGHT_FRAG);
       this.progBlur = createProgram(gl, VERT_SRC, BLUR_FRAG);
@@ -1759,6 +1759,7 @@
       if (!defs || defs.length !== 8) return null;
       const gl = this.gl;
       const compiled = [];
+      const ch = globalThis.CINEGRADE_ARTCNN?.channels || 4;
       for (const d of defs) {
         const prog = createProgram(gl, VERT_SRC, d.fragment);
         const locs = {
@@ -1769,9 +1770,9 @@
           uIn: [], uA: [], uB: []
         };
         if (d.kind === 'mid') {
-          for (let i = 0; i < 8; i++) locs.uIn.push(gl.getUniformLocation(prog, `uIn${i}`));
+          for (let i = 0; i < ch; i++) locs.uIn.push(gl.getUniformLocation(prog, `uIn${i}`));
         } else if (d.kind === 'conv6') {
-          for (let i = 0; i < 8; i++) {
+          for (let i = 0; i < ch; i++) {
             locs.uA.push(gl.getUniformLocation(prog, `uA${i}`));
             locs.uB.push(gl.getUniformLocation(prog, `uB${i}`));
           }
@@ -1782,13 +1783,13 @@
       return compiled;
     }
 
-    makeMrtSet(w, h) {
+    makeMrtSet(w, h, count = 4) {
       const gl = this.gl;
       const fbo = gl.createFramebuffer();
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
       const texs = [];
       const bufs = [];
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < count; i++) {
         const tex = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, tex);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -1814,9 +1815,10 @@
       if (this.artMrt && this.artMrt.w === w && this.artMrt.h === h) return true;
       this.destroyArtFbos();
       const gl = this.gl;
-      const set0 = this.makeMrtSet(w, h);
-      const setA = this.makeMrtSet(w, h);
-      const setB = this.makeMrtSet(w, h);
+      const ch = globalThis.CINEGRADE_ARTCNN?.channels || 4;
+      const set0 = this.makeMrtSet(w, h, ch);
+      const setA = this.makeMrtSet(w, h, ch);
+      const setB = this.makeMrtSet(w, h, ch);
       const conv6 = this.makeTexFbo(gl.RGBA16F, gl.HALF_FLOAT, w, h);
       const out = this.makeTexFbo(gl.RGBA8, gl.UNSIGNED_BYTE, w * 2, h * 2);
       if (!set0 || !setA || !setB || !conv6 || !out) {
@@ -1837,7 +1839,8 @@
       const gl = this.gl;
       const m = this.artMrt;
 
-      // Pass 0: RGB -> LUMA -> conv2d (set0, 8 MRT targets)
+      const ch = globalThis.CINEGRADE_ARTCNN?.channels || 4;
+      // Pass 0: RGB -> LUMA -> conv2d (set0, MRT targets)
       this.unbindExtraUnits(1);
       gl.bindFramebuffer(gl.FRAMEBUFFER, m.set0.fbo);
       gl.drawBuffers(m.set0.bufs);
@@ -1848,17 +1851,17 @@
       gl.uniform2f(progs[0].uSize, w, h);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-      // Passes 1..5: Conv2D-1..5 (ping-pong setA <-> setB, reading 8 MRT textures)
+      // Passes 1..5: Conv2D-1..5 (ping-pong setA <-> setB)
       let srcSet = m.set0;
       let dstSet = m.setA;
       for (let idx = 1; idx <= 5; idx++) {
         const p = progs[idx];
-        this.unbindExtraUnits(8);
+        this.unbindExtraUnits(ch);
         gl.bindFramebuffer(gl.FRAMEBUFFER, dstSet.fbo);
         gl.drawBuffers(dstSet.bufs);
         gl.viewport(0, 0, w, h);
         gl.useProgram(p.prog);
-        for (let i = 0; i < 8; i++) {
+        for (let i = 0; i < ch; i++) {
           gl.activeTexture(gl.TEXTURE0 + i);
           gl.bindTexture(gl.TEXTURE_2D, srcSet.texs[i]);
           gl.uniform1i(p.uIn[i], i);
@@ -1871,22 +1874,22 @@
 
       // Pass 6: Conv2D-6 (skip add set0 + srcSet -> 1 RGBA16F texture)
       const p6 = progs[6];
-      this.unbindExtraUnits(16);
+      this.unbindExtraUnits(ch * 2);
       gl.bindFramebuffer(gl.FRAMEBUFFER, m.conv6.fbo);
       gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
       gl.viewport(0, 0, w, h);
       gl.useProgram(p6.prog);
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < ch; i++) {
         gl.activeTexture(gl.TEXTURE0 + i);
         gl.bindTexture(gl.TEXTURE_2D, m.set0.texs[i]);
         gl.uniform1i(p6.uA[i], i);
-        gl.activeTexture(gl.TEXTURE0 + 8 + i);
+        gl.activeTexture(gl.TEXTURE0 + ch + i);
         gl.bindTexture(gl.TEXTURE_2D, srcSet.texs[i]);
-        gl.uniform1i(p6.uB[i], 8 + i);
+        gl.uniform1i(p6.uB[i], ch + i);
       }
       gl.uniform2f(p6.uSize, w, h);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      this.highWaterUnit = Math.max(this.highWaterUnit, 16);
+      this.highWaterUnit = Math.max(this.highWaterUnit, ch * 2);
 
       // Pass 7: Depth-to-Space + exact BT.709 YCbCr chroma preserve -> 2x RGB
       const p7 = progs[7];
@@ -2017,9 +2020,9 @@
         out.clamped = true;
       }
 
-      // Step 4 (super-resolution): ArtCNN C4F32 / DN (8 MRT passes) OR Anime4K x2 (9p / 23p)
+      // Step 4 (super-resolution): ArtCNN C4F16 / DN (8 passes, 4 MRT) OR Anime4K x2 (9p / 23p)
       if (wantArt) {
-        const artKey = upscalerMode === 2 ? 'c4f32_dn' : 'c4f32';
+        const artKey = upscalerMode === 2 ? 'c4f16_dn' : 'c4f16';
         const artW = activeKey ? this.cnnW : vw;
         const artH = activeKey ? this.cnnH : vh;
         const res = this.runArtCnnUpscale(curTex, artKey, artW, artH);
@@ -2028,7 +2031,7 @@
           out.w = res.w;
           out.h = res.h;
           out.upscaled = true;
-          out.upscaler = artKey === 'c4f32_dn' ? 'artcnn_dn' : 'artcnn';
+          out.upscaler = artKey === 'c4f16_dn' ? 'artcnn_dn' : 'artcnn';
           return out;
         }
         this.artSupported = false;

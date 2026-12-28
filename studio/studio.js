@@ -647,7 +647,7 @@
 
     const upscalerModes = [
       { value: 0, main: 'Anime4K', sub: 'Fast x2' },
-      { value: 1, main: 'ArtCNN', sub: 'C4F32' },
+      { value: 1, main: 'ArtCNN', sub: 'C4F16' },
       { value: 2, main: 'ArtCNN DN', sub: 'Denoise' }
     ];
     upscalerBtns = upscalerModes.map((m) => {

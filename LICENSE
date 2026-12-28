@@ -42,7 +42,7 @@ SCOPE, THIRD-PARTY CARVE-OUTS & DISCLAIMERS
       Full text: vendor/flyhigh/FRAMEGEN_MIT_LICENSE.txt and
       vendor/flyhigh/WEIGHTS_LICENSE.md
 
-   c) ArtCNN C4F32 / C4F32 DN shaders & weights (vendor/artcnn/, content/artcnn-c4f32.js):
+   c) ArtCNN C4F16 / C4F16 DN shaders & weights (vendor/artcnn/, content/artcnn-c4f32.js):
       MIT License — Copyright (c) 2024 Joao Chrisostomo, Kacper Michajlow.
       Full text: vendor/artcnn/LICENSE
 
