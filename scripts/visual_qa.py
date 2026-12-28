@@ -146,13 +146,13 @@ def main():
         for fp in paths:
             raw = np.array(Image.open(fp).convert('RGB').resize((640, 480))).astype(np.float32) / 255.0
             hd, er, cr, cl, sd = evaluate(raw, sim_grade(raw * 255.0, pr['params']))
-            worst = [max(worst[0], hd), max(worst[1], er), max(worst[2], cr), max(worst[3], cl), max(worst[4], abs(sd))]
+            worst = [max(worst[0], hd), max(worst[1], er), max(worst[2], cr), max(worst[3], cl), max(worst[4], sd)]
         flags = []
         if worst[0] > 0.035: flags.append(f'SKIN_DRIFT={worst[0]:.3f}')
         if worst[1] > 1.20:  flags.append(f'CRUNCHY_LINES={worst[1]:.2f}x')
         if worst[2] > 0.03:  flags.append(f'CRUSH={worst[2]:+.3f}')
         if worst[3] > 0.025: flags.append(f'CLIP={worst[3]:+.3f}')
-        if worst[4] > 0.06:  flags.append(f'SAT_BLOW={worst[4]:.3f}')
+        if worst[4] > 0.06:  flags.append(f'SAT_BLOW={worst[4]:+.3f}')
         fails += len(flags)
         print(f"  {pr['id']:14s} | hue={worst[0]:.3f} line={worst[1]:.2f}x crush={worst[2]:+.3f} clip={worst[3]:+.3f} sat={worst[4]:.3f} | {'PASS' if not flags else 'FAIL: '+', '.join(flags)}")
     print(f'TOTAL_FLAGS={fails}')

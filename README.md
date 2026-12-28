@@ -4,7 +4,7 @@
 
 ### Real-Time Neural Anime Upscaling, 165 Hz WebGPU Frame Gen & Cinema Color Grading — **Straight in Your Browser.**
 
-[![Version](https://img.shields.io/badge/version-2.3.0-f59e0b?style=for-the-badge)](manifest.json)
+[![Version](https://img.shields.io/badge/version-2.3.1-f59e0b?style=for-the-badge)](manifest.json)
 [![Manifest V3](https://img.shields.io/badge/Chrome%20%7C%20Brave%20%7C%20Edge-MV3-22d3ee?style=for-the-badge)](#install-in-60-seconds)
 [![Engine](https://img.shields.io/badge/WebGPU%20%2B%20WebGL2-Zero%20Deps-34d399?style=for-the-badge)](#architecture-highlights)
 [![Size](https://img.shields.io/badge/Size-~5%20MB%20Offline-a78bfa?style=for-the-badge)](#compatibility--hardware-scaling)

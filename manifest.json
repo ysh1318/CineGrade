@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "CineGrade — Real-Time Video Studio",
   "short_name": "CineGrade",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "Real-time GPU ArtCNN C4F16 & Anime4K v4.1 GAN, FlyHighFG2 WebGPU frame gen, Auto Director, built-in film LUTs & A/B compare.",
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
