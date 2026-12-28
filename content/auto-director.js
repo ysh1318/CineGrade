@@ -245,18 +245,18 @@
       out.temperature -= clamp((Math.abs(dna.warmBias) - 0.11) / 0.15, 0, 1) * Math.sign(dna.warmBias) * 0.05;
     }
 
-    // Anime-specific restoration scaling based on actual scan softness
+    // Subtle anime restoration polish (neural AI handles line sharpening — avoids stair-stepping!)
     if (isAnime && dna.sharpness < 0.38) {
       const soft = clamp((0.38 - dna.sharpness) / 0.16, 0, 1);
-      out.lineThin += soft * 0.18;
-      out.lineDarken += soft * 0.14;
-      out.sharpen += soft * 0.10;
-      out.clarity += soft * 0.08;
+      out.lineThin += soft * 0.05;
+      out.lineDarken += soft * 0.06;
+      out.sharpen += soft * 0.04;
+      out.clarity += soft * 0.06;
     }
 
     // Classic/soft anime film life: subtle paper grain & open crushed shadows under dark overhangs
     if (showType === 'anime_classic' || showType === 'anime_soft') {
-      out.paperTexture += 0.06;
+      out.paperTexture += 0.03;
       if (dna.p05 < 0.09) {
         out.shadows += clamp((0.09 - dna.p05) / 0.09, 0, 1) * 0.08;
       }

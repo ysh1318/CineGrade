@@ -624,12 +624,12 @@
 
       if (uLineThin > 0.001 && grad > 0.025) {
         vec2 gDir = vec2(gx, gy) / max(grad, 1e-4);
-        vec3 cDark = texture(uVideo, uv - gDir * tx * 0.95).rgb;
-        vec3 cBright = texture(uVideo, uv + gDir * tx * 0.95).rgb;
-        float edgeMask = smoothstep(0.03, 0.2, grad);
+        vec3 cDark = texture(uVideo, uv - gDir * tx * 0.65).rgb;
+        vec3 cBright = texture(uVideo, uv + gDir * tx * 0.65).rgb;
+        float edgeMask = smoothstep(0.05, 0.28, grad);
         // Concave side (positive Laplacian) -> tighten into dark ink core; convex shoulder -> snap bright
         vec3 target = (lap > 0.0) ? cDark : cBright;
-        float strength = clamp(uLineThin * 0.68, 0.0, 0.72) * edgeMask;
+        float strength = clamp(uLineThin * 0.45, 0.0, 0.48) * edgeMask;
         c = mix(c, target, strength);
       }
 
