@@ -151,10 +151,14 @@
   }
 
   function classifyShot(dna, vw, vh, fps) {
-    // Anime exhibits large flat painted regions + dark outline edges
+    // Anime exhibits flat painted regions and/or crisp dark ink outlines
+    // (2000s film-transferred anime like Monster has grainier flats, so strong
+    // sharp dark ink edges should still qualify instead of falling back to Live Action).
+    const strongInk =
+      dna.darkInkRatio > 0.50 && dna.sharpness >= 0.28 && dna.noiseFloor < 0.017;
     const animeScore =
       (dna.flatFrac > 0.56 ? 1 : dna.flatFrac > 0.44 ? 0.5 : 0) +
-      (dna.darkInkRatio > 0.42 ? 1 : dna.darkInkRatio > 0.30 ? 0.5 : 0) +
+      (strongInk ? 1.5 : dna.darkInkRatio > 0.42 ? 1 : dna.darkInkRatio > 0.30 ? 0.5 : 0) +
       (dna.noiseFloor < 0.011 ? 0.5 : 0);
 
     const isAnime = animeScore >= 1.45;
